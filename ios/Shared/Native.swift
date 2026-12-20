@@ -1,15 +1,47 @@
 import AirhandCore
 import Foundation
+import UIKit
 import os
 
 /// 日志：Rust 的 tracing 和 Swift 的都写进系统日志（子系统 app.airhand，Console.app 里能看到）
 enum Log {
     static let logger = Logger(subsystem: "app.airhand", category: "airhand")
 
-    static func info(_ s: String) { logger.info("\(s, privacy: .public)") }
-    static func warn(_ s: String) { logger.warning("\(s, privacy: .public)") }
-    static func error(_ s: String) { logger.error("\(s, privacy: .public)") }
-    static func debug(_ s: String) { logger.debug("\(s, privacy: .public)") }
+    // 同时写一份到 Documents/airhand-debug.log（文件 app 里能直接看到，方便真机排查）
+    private static let fileURL: URL? = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("airhand-debug.log")
+    private static let fileQueue = DispatchQueue(label: "airhand.logfile", qos: .utility)
+
+    /// 每次启动清空日志文件，写一行环境信息
+    static func beginFileLog() {
+        guard let url = fileURL else { return }
+        let d = UIDevice.current
+        let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let header = "Airhand \(ver) · \(d.model) · \(d.systemName) \(d.systemVersion) · \(Date())\n"
+        fileQueue.sync { try? header.write(to: url, atomically: true, encoding: .utf8) }
+    }
+
+    private static func append(_ level: String, _ s: String) {
+        guard let url = fileURL else { return }
+        fileQueue.async {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm:ss.SSS"
+            let line = "\(f.string(from: Date())) [\(level)] \(s)\n"
+            guard let data = line.data(using: .utf8) else { return }
+            if let h = try? FileHandle(forWritingTo: url) {
+                defer { try? h.close() }
+                _ = try? h.seekToEnd()
+                try? h.write(contentsOf: data)
+            } else {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    static func info(_ s: String) { logger.info("\(s, privacy: .public)"); append("I", s) }
+    static func warn(_ s: String) { logger.warning("\(s, privacy: .public)"); append("W", s) }
+    static func error(_ s: String) { logger.error("\(s, privacy: .public)"); append("E", s) }
+    static func debug(_ s: String) { logger.debug("\(s, privacy: .public)"); append("D", s) }
 }
 
 /// Rust 核心（`ios/native`，C 接口见 `ios/native/include/airhand.h`）的 Swift 包装

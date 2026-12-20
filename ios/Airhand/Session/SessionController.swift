@@ -248,6 +248,7 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        Log.info("session view loaded")
         view.addSubview(video)
         cursorLayer.zPosition = 10
         cursorLayer.isHidden = true
@@ -401,9 +402,13 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
             // 初次加载时可能已有画面尺寸，但还没有 window 可以请求旋转。
             if orientationPortrait != nil { requestOrientation() }
         }
+        Log.info("session view appeared: phase=\(session.phase) videoSize=\(String(describing: session.videoSize)) codec=\(session.quality.codec.label)")
         session.decoder.setLayer(video.displayLayer) { [weak self] in
-            self?.ui.hasVideo = true
-            self?.updateOverlay()
+            Log.info("first frame enqueued to display layer")
+            DispatchQueue.main.async {
+                self?.ui.hasVideo = true
+                self?.updateOverlay()
+            }
         }
         becomeFirstResponder()
         onScreen = true
@@ -520,11 +525,22 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         if l?.usesPad != true { gamepads?.screen(nil) }
     }
 
+    private var lastOverlayState = ""
+
     private func updateOverlay() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.updateOverlay() }
+            return
+        }
         let live = session.phase == .live
         let hide = live && ui.hasVideo && (session.extensionSize == nil || session.extensionState == .on)
         overlayHost.view.isHidden = hide
         menuEdge.isHidden = !live || menuOpen
+        let state = "phase=\(session.phase) hasVideo=\(ui.hasVideo) hideOverlay=\(hide) videoSize=\(String(describing: session.videoSize)) videoFrame=\(video.frame) bounds=\(view.bounds)"
+        if state != lastOverlayState {
+            lastOverlayState = state
+            Log.info("overlay: \(state)")
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -1312,7 +1328,10 @@ enum SessionPresenter {
 
     static func sync(_ app: AppModel) {
         guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
-              let root = window.rootViewController else { return }
+              let root = window.rootViewController else {
+            Log.warn("SessionPresenter.sync: no key window / root view controller")
+            return
+        }
         if let current = findSession(root) {
             if app.showingSession, current.session === app.session { return }
             guard !current.isBeingDismissed, let host = current.presentingViewController else { return }
@@ -1334,7 +1353,10 @@ enum SessionPresenter {
         guard app.showingSession, let s = app.session else { return }
         var host = root
         while let p = host.presentedViewController { host = p }
-        host.present(SessionController(app: app, session: s), animated: true)
+        Log.info("SessionPresenter.sync: presenting session controller (host=\(type(of: host)))")
+        host.present(SessionController(app: app, session: s), animated: true) {
+            Log.info("SessionPresenter.sync: presentation finished")
+        }
     }
 
     static func findSession(_ root: UIViewController) -> SessionController? {
