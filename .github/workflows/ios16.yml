@@ -1,0 +1,55 @@
+name: iOS 16.1 build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios16]
+
+jobs:
+  ios16:
+    name: iOS 16.1 unsigned IPA
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+      - name: Patch deployment target (probe)
+        run: |
+          sed -i '' 's/iOS: "17.0"/iOS: "16.1"/' ios/project.yml
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET=17.0/IPHONEOS_DEPLOYMENT_TARGET=16.1/' ios/scripts/build-rust.sh
+          grep -n "16.1" ios/project.yml ios/scripts/build-rust.sh
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build Rust core
+        working-directory: ios
+        run: scripts/build-rust.sh iphoneos release 2>&1 | tail -30
+      - name: Build app (probe)
+        working-directory: ios
+        run: |
+          set +e
+          xcodebuild -project Airhand.xcodeproj -scheme Airhand -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd-release \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            AIRHAND_SERVER="" AIRHAND_SERVER_FP="" AIRHAND_UPDATE_REPO="" build > build/xcodebuild.log 2>&1
+          rc=$?
+          echo "exit=$rc"
+          grep -E "error:" build/xcodebuild.log | sed 's|.*/ios/||' | sort -u > build/errors.txt || true
+          echo "--- error count: $(wc -l < build/errors.txt)"
+          head -150 build/errors.txt
+          exit $rc
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: |
+            ios/build/xcodebuild.log
+            ios/build/errors.txt
