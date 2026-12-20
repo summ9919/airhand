@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 
 /// 只在本机存储用，协议里仍然传六位码。
 func deviceKey(_ server: String, _ code: String) -> String { "\(server.lowercased())/\(code)" }
@@ -28,9 +28,8 @@ struct SavedDevice: Codable, Equatable, Identifiable {
     var os: OsKind { OsKind.of(hostOs) }
 }
 
-@Observable
-final class DeviceStore {
-    private(set) var list: [SavedDevice] = []
+final class DeviceStore: ObservableObject {
+    @Published private(set) var list: [SavedDevice] = []
     private let file: String
 
     init(primary: String, file: String = "devices.json") {

@@ -4,7 +4,7 @@ import UIKit
 /// 编辑游戏按键的布局：画面压暗、铺一层点阵，拖动摆放（靠近别的按钮或者画面中线时吸过去，画出对齐线，轻振一下），
 /// 双指捏合调大小，点一下改设置。改的是一份副本，点“完成”才保存。
 struct GameEditor: View {
-    let app: AppModel
+    @ObservedObject var app: AppModel
     let original: GameLayout
     let os: OsKind
     let done: () -> Void
@@ -52,14 +52,14 @@ struct GameEditor: View {
                 }
             }
             .simultaneousGesture(
-                MagnifyGesture()
+                MagnificationGesture()
                     .onChanged { v in
                         guard let id = selected, let i = index(id) else { return }
                         if pinchBase == nil {
                             pinchBase = layout.items[i].size
                             snapshot()
                         }
-                        layout.items[i].size = min(max(pinchBase! * v.magnification, 36), 240)
+                        layout.items[i].size = min(max(pinchBase! * Double(v), 36), 240)
                     }
                     .onEnded { _ in pinchBase = nil }
             )

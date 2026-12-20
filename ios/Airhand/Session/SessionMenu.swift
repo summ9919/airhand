@@ -37,9 +37,9 @@ private extension SessionTab {
 
 /// 和 Android 一样，页签靠近打开菜单的那一侧。侧栏和内容分别滚动，关闭按钮始终可见。
 struct SessionMenu: View {
-    @Bindable var app: AppModel
-    @Bindable var session: RemoteSession
-    let ui: SessionUIState
+    @ObservedObject var app: AppModel
+    @ObservedObject var session: RemoteSession
+    @ObservedObject var ui: SessionUIState
     let right: Bool
     let actions: SessionMenuActions
     @Environment(\.layoutDirection) private var direction
@@ -91,9 +91,11 @@ struct SessionMenu: View {
     /// 退场动画结束前保留整层命中区域。打开键盘、选文件等操作要等控制器收回后再执行。
     private func close(then perform: @escaping () -> Void = {}) {
         guard visible else { return }
-        withAnimation(reduceMotion ? nil : .easeIn(duration: 0.16), completionCriteria: .removed) {
+        // iOS 17 的 withAnimation(completionCriteria:completion:) 在 iOS 16 上退化为固定时长后回调
+        withAnimation(reduceMotion ? nil : .easeIn(duration: 0.16)) {
             visible = false
-        } completion: {
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.16)) {
             actions.closeMenu(perform)
         }
     }
@@ -133,7 +135,6 @@ struct SessionMenu: View {
                     .id(page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .scrollContentBackground(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
             }
             if trailing { rail(menu.tabs, selected: tab, compact: compact) }
         }
@@ -172,7 +173,6 @@ struct SessionMenu: View {
                     .frame(minHeight: geo.size.height)
                 }
                 .scrollIndicators(.hidden)
-                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .buttonStyle(.plain)
@@ -226,8 +226,8 @@ private struct MenuLabel: View {
 }
 
 private struct QuickPage: View {
-    let session: RemoteSession
-    let ui: SessionUIState
+    @ObservedObject var session: RemoteSession
+    @ObservedObject var ui: SessionUIState
     let actions: SessionMenuActions
     let finish: (@escaping () -> Void) -> Void
     @State private var virtualSettings = false
@@ -496,15 +496,15 @@ private struct SafetyCodeButton: View {
 /// 快捷键页：控制手机时是对方支持的系统操作；控制电脑时是按对方系统的快捷键，可以添加、改（铅笔）、
 /// 点“编辑”后拖动排序、删自己加的。和键盘的快捷键面板是同一份列表（`ShortcutStore`）
 struct ShortcutsPage: View {
-    @Bindable var app: AppModel
-    let session: RemoteSession
+    @ObservedObject var app: AppModel
+    @ObservedObject var session: RemoteSession
     let close: () -> Void
+    @ObservedObject private var store = ShortcutStore.shared
     @State private var editMode = EditMode.inactive
     @State private var editor: SavedShortcut?
 
     var body: some View {
         let os = session.os
-        let store = ShortcutStore.shared
         let shortcuts = store.list(for: os)
         let editable = ShortcutProfiles.supports(os)
         List {
@@ -572,8 +572,8 @@ struct ShortcutsPage: View {
 // ───────────────────────────── 画质 ─────────────────────────────
 
 struct QualityPage: View {
-    let app: AppModel
-    let session: RemoteSession
+    @ObservedObject var app: AppModel
+    @ObservedObject var session: RemoteSession
 
     var body: some View {
         List {
@@ -627,7 +627,7 @@ struct QualityPage: View {
 }
 
 private struct AudioPage: View {
-    let session: RemoteSession
+    @ObservedObject var session: RemoteSession
 
     var body: some View {
         List {
@@ -659,8 +659,8 @@ private struct AudioPage: View {
 // ───────────────────────────── 剪贴板、显示器 ─────────────────────────────
 
 struct ClipboardPage: View {
-    let app: AppModel
-    let session: RemoteSession
+    @ObservedObject var app: AppModel
+    @ObservedObject var session: RemoteSession
     let close: () -> Void
 
     var body: some View {
@@ -698,7 +698,7 @@ struct ClipboardPage: View {
 }
 
 struct DisplaysPage: View {
-    let session: RemoteSession
+    @ObservedObject var session: RemoteSession
     let close: () -> Void
 
     var body: some View {
@@ -724,7 +724,7 @@ struct DisplaysPage: View {
 }
 
 private struct VirtualDisplayPage: View {
-    let session: RemoteSession
+    @ObservedObject var session: RemoteSession
     @State private var mode = 0
     @State private var width = ""
     @State private var height = ""
@@ -778,7 +778,7 @@ private struct VirtualDisplayPage: View {
             mode = d.size.follow ? 1 : d.size.valid ? 2 : 0
             scale = d.scale
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in screen = .localScreen() }
+        .onSizeChange { _ in screen = .localScreen() }
         .pickerStyle(.menu)
         .scrollDismissesKeyboard(.interactively)
     }
@@ -806,7 +806,7 @@ private struct VirtualDisplayPage: View {
 /// 防窥模式：显示对方实际的屏幕和键鼠保护状态（和桌面版工具栏的盾牌菜单一样）。
 /// 开关下面写着现在怎么样：正在打开、开着、没能打开的原因、开不了的原因
 private struct PrivacyControl: View {
-    let session: RemoteSession
+    @ObservedObject var session: RemoteSession
 
     var body: some View {
         if let s = session.privacyState {
@@ -837,7 +837,7 @@ private struct PrivacyControl: View {
 
 /// 把这里接着的手柄插到对方电脑上（和桌面版工具栏的手柄菜单一样）：开关、现在怎么样（接不了的话为什么）、用过的手柄
 struct GamepadPage: View {
-    let session: RemoteSession
+    @ObservedObject var session: RemoteSession
 
     var body: some View {
         List {
@@ -885,8 +885,8 @@ struct GamepadPage: View {
 // ───────────────────────────── 游戏按键 ─────────────────────────────
 
 struct GamePage: View {
-    let app: AppModel
-    let session: RemoteSession
+    @ObservedObject var app: AppModel
+    @ObservedObject var session: RemoteSession
     let edit: (GameLayout) -> Void
     @State private var newSheet = false
     @State private var renaming: GameLayout?

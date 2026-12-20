@@ -275,7 +275,11 @@ final class MicCapture {
     }
 
     static func requestPermission(_ done: @escaping (Bool) -> Void) {
-        AVAudioApplication.requestRecordPermission { ok in DispatchQueue.main.async { done(ok) } }
+        if #available(iOS 17.0, *) {
+            AVAudioApplication.requestRecordPermission { ok in DispatchQueue.main.async { done(ok) } }
+        } else {
+            AVAudioSession.sharedInstance().requestRecordPermission { ok in DispatchQueue.main.async { done(ok) } }
+        }
     }
 
     func start() throws {

@@ -5,7 +5,7 @@ import UserNotifications
 /// 共享本机：用系统的屏幕广播（ReplayKit）把这台 iPhone / iPad 的屏幕和声音给别人看。
 /// 网络部分在广播扩展里（App 切到后台也照样共享），这里显示它的状态、发命令给它。
 struct ShareView: View {
-    @Bindable var app: AppModel
+    @ObservedObject var app: AppModel
     @State private var confirmKick = false
     @State private var confirmNewCode = false
     @State private var confirmForget = false

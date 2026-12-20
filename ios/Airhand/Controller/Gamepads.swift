@@ -1,7 +1,7 @@
 import CoreHaptics
 import Foundation
 import GameController
-import Observation
+import Combine
 
 /// 一个手柄现在的样子：XInput 的格式（同 Rust 的 `InputEvent::Gamepad`：扳机 0-255，摇杆 -32768...32767、Y 向上为正）
 struct PadState: Equatable {
@@ -81,15 +81,14 @@ struct LocalPad: Identifiable, Equatable {
 ///   拔掉；游戏让它震动时 iPhone 自己震（方案里开着“按下时振动”的话）。
 ///
 /// 都在主线程上用（GameController 的回调默认在主队列）。
-@Observable
-final class Gamepads {
+final class Gamepads: ObservableObject {
     static let maxPads = 4
 
     /// 这里接着的、用过的手柄（按编号）
-    private(set) var pads: [LocalPad] = []
+    @Published private(set) var pads: [LocalPad] = []
 
     /// 把手柄交给对方（会话 live、对方说了能不能接、开关打开、画面在屏幕上）。不再交给对方之前先让它把按着的放回原位
-    @ObservationIgnored var active = false {
+    var active = false {
         willSet { if active && !newValue { settle() } }
         didSet {
             guard active != oldValue else { return }
@@ -98,27 +97,27 @@ final class Gamepads {
     }
 
     /// 对方接不了手柄：照样读，不发，按下按钮时说一声（[onRefused]）
-    @ObservationIgnored var refuse = false {
+    var refuse = false {
         didSet { if oldValue && !refuse { resync() } }
     }
 
-    @ObservationIgnored var onRefused: (() -> Void)?
+    var onRefused: (() -> Void)?
 
     /// 按了画面上的手柄，却没有交给对方（开关关着、对方没说它能不能接）：界面说一声为什么
-    @ObservationIgnored var onScreenIdle: (() -> Void)?
+    var onScreenIdle: (() -> Void)?
 
-    @ObservationIgnored private let send: ([JSON], Bool) -> Void
-    @ObservationIgnored private var slots: [GCController?] = Array(repeating: nil, count: Gamepads.maxPads)
-    @ObservationIgnored private var sent: [PadState?] = Array(repeating: nil, count: Gamepads.maxPads)
-    @ObservationIgnored private var rumblers: [Rumbler?] = Array(repeating: nil, count: Gamepads.maxPads)
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    private let send: ([JSON], Bool) -> Void
+    private var slots: [GCController?] = Array(repeating: nil, count: Gamepads.maxPads)
+    private var sent: [PadState?] = Array(repeating: nil, count: Gamepads.maxPads)
+    private var rumblers: [Rumbler?] = Array(repeating: nil, count: Gamepads.maxPads)
+    private var observers: [NSObjectProtocol] = []
     /// 画面上的手柄的编号（第一次按下时分）、现在的样子、游戏让它震动时 iPhone 跟不跟着震
-    @ObservationIgnored private var screenSlot: Int?
-    @ObservationIgnored private var screenState = PadState()
-    @ObservationIgnored private var screenRumble = true
+    private var screenSlot: Int?
+    private var screenState = PadState()
+    private var screenRumble = true
     /// iPhone 自己的振动（替画面上的手柄震；iPad 没有），第一次用到时建
-    @ObservationIgnored private var phoneRumbler: Rumbler?
-    @ObservationIgnored private var phoneChecked = false
+    private var phoneRumbler: Rumbler?
+    private var phoneChecked = false
     private var phone: Rumbler? {
         if !phoneChecked {
             phoneChecked = true

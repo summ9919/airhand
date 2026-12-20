@@ -1,11 +1,10 @@
 import Foundation
-import Observation
+import Combine
 import UIKit
 
 /// 一台电脑一条连接。每个标签独立持有 Rust 终端屏幕、重连位置和流量窗口。
 /// pump 所在的线程解析终端输出，主线程只收到处理后的字节数、响铃和应答。
-@Observable
-final class TerminalSession {
+final class TerminalSession: ObservableObject {
     /// 终端现在怎么样（会话连着的时候）：正在开 / 接回、开着、里面的程序退出了、开不了
     enum TermState { case opening, open, exited, failed }
 
@@ -21,33 +20,33 @@ final class TerminalSession {
     let code: String
     var server: String { client.address }
     var deviceId: String { deviceKey(server, code) }
-    private(set) var phase: RemoteSession.Phase = .connecting
-    private(set) var hostName: String
-    private(set) var hostOs: String
+    @Published private(set) var phase: RemoteSession.Phase = .connecting
+    @Published private(set) var hostName: String
+    @Published private(set) var hostOs: String
     /// 对方报告的平台（Hello 之后才有）
-    private(set) var platform: OsKind = .unknown
+    @Published private(set) var platform: OsKind = .unknown
     /// 往返时延（输入、输出都走控制通道）
-    private(set) var rttMs: Double?
+    @Published private(set) var rttMs: Double?
     /// 安全码（连上之后才有）：对方屏幕上显示的是同一个
-    private(set) var safety: String?
+    @Published private(set) var safety: String?
     @Observable
-    final class Tab: Identifiable {
+    final class Tab: ObservableObject, Identifiable {
         let id: Int
-        var label: String
-        var unread = false
-        var state: TermState = .opening
-        var exitCode: Int?
-        var error: TermError?
-        var screen: Int64
-        @ObservationIgnored var cols: Int
-        @ObservationIgnored var rows: Int
-        @ObservationIgnored var term = 0
-        @ObservationIgnored var token: String?
-        @ObservationIgnored var received: Int64 = 0
-        @ObservationIgnored var replay: Int64 = 0
-        @ObservationIgnored var acked: Int64 = 0
-        @ObservationIgnored var ack: DispatchWorkItem?
-        @ObservationIgnored var timeout: DispatchWorkItem?
+        @Published var label: String
+        @Published var unread = false
+        @Published var state: TermState = .opening
+        @Published var exitCode: Int?
+        @Published var error: TermError?
+        @Published var screen: Int64
+        var cols: Int
+        var rows: Int
+        var term = 0
+        var token: String?
+        var received: Int64 = 0
+        var replay: Int64 = 0
+        var acked: Int64 = 0
+        var ack: DispatchWorkItem?
+        var timeout: DispatchWorkItem?
 
         init(_ number: Int, cols: Int, rows: Int) {
             id = number
@@ -72,39 +71,45 @@ final class TerminalSession {
     }
 
     static let maxTabs = 8
-    private(set) var tabs: [Tab]
-    private(set) var active: Tab
+    @Published private(set) var tabs: [Tab]
+    @Published private(set) var active: Tab
+    /// 每个标签的变化转发给本对象（界面只观察 TerminalSession）
+    private var tabForwarders: Set<AnyCancellable> = []
+
+    private func forward(_ tab: Tab) {
+        tab.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &tabForwarders)
+    }
     var termState: TermState { active.state }
     var exitCode: Int? { active.exitCode }
     var termError: TermError? { active.error }
-    private(set) var fontSize: Int
-    @ObservationIgnored var refresh: (() -> Void)?
-    @ObservationIgnored var presented = false
+    @Published private(set) var fontSize: Int
+    var refresh: (() -> Void)?
+    var presented = false
 
-    @ObservationIgnored var onPhase: ((RemoteSession.Phase) -> Void)?
-    @ObservationIgnored var onGesture: ((Gesture) -> Void)?
+    var onPhase: ((RemoteSession.Phase) -> Void)?
+    var onGesture: ((Gesture) -> Void)?
 
     /// 对方的平台：连上之后以对方报告的为准，之前按系统名称猜
     var os: OsKind { platform != .unknown ? platform : OsKind.of(hostOs) }
 
-    @ObservationIgnored private weak var app: AppModel?
-    @ObservationIgnored private let client: ControllerClient
-    @ObservationIgnored private let saved: SavedDevice?
-    @ObservationIgnored private var resume: String?
-    @ObservationIgnored private var hostKey: String?
-    @ObservationIgnored private var pairing: String?
-    @ObservationIgnored private let wake = NSCondition()
-    @ObservationIgnored private var woken = false
-    @ObservationIgnored private var closed = false
-    @ObservationIgnored private var connectedOnce = false
-    @ObservationIgnored private var handle: Int64 = 0
-    @ObservationIgnored private var sid: Int64 = -1
-    @ObservationIgnored private var handlerIds: [UUID] = []
+    private weak var app: AppModel?
+    private let client: ControllerClient
+    private let saved: SavedDevice?
+    private var resume: String?
+    private var hostKey: String?
+    private var pairing: String?
+    private let wake = NSCondition()
+    private var woken = false
+    private var closed = false
+    private var connectedOnce = false
+    private var handle: Int64 = 0
+    private var sid: Int64 = -1
+    private var handlerIds: [UUID] = []
 
     // ── 终端的状态（主线程）──
 
-    @ObservationIgnored private var nextTerm = 0
-    @ObservationIgnored private var nextNumber = 1
+    private var nextTerm = 0
+    private var nextNumber = 1
 
     /// 终端会话用不上画质，Rust 那边要一个：按默认的
     private static let settings = Quality(fps: 30, kbps: 4000, maxShort: 1080, adaptive: true, codec: .h264)
@@ -132,6 +137,7 @@ final class TerminalSession {
                       rows: min(max(Int((b.height - 220) / (CGFloat(font) * 1.3)), 5), 300))
         tabs = [tab]
         active = tab
+        forward(tab)
     }
 
     func select(_ tab: Tab) {
@@ -144,6 +150,7 @@ final class TerminalSession {
         guard !closed, nextTerm > 0, phase == .live, tabs.count < Self.maxTabs else { return }
         nextNumber += 1
         let tab = Tab(nextNumber, cols: active.cols, rows: active.rows)
+        forward(tab)
         tabs.append(tab)
         select(tab)
         open(tab)

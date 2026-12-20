@@ -1,13 +1,12 @@
 import Foundation
-import Observation
+import Combine
 import UIKit
 
 /// 整个应用的状态：设置、我的设备、与服务器的连接、当前的远程会话、本机的共享状态
-@Observable
-final class AppModel {
+final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    var settings: AppSettings {
+    @Published var settings: AppSettings {
         didSet {
             guard settings != oldValue else { return }
             if oldValue.server != settings.server { SavedHostCode.clear() }
@@ -24,15 +23,15 @@ final class AppModel {
     let games: GameStore
     /// 检查更新（见 Updater.swift）
     let updater = Updater()
-    @ObservationIgnored private var controllers: [String: ControllerClient] = [:]
-    @ObservationIgnored private var foreground = false
+    private var controllers: [String: ControllerClient] = [:]
+    private var foreground = false
     /// 远程页选中的连接。已打开的会话各自持有原来的 ControllerClient。
-    private(set) var controller: ControllerClient
+    @Published private(set) var controller: ControllerClient
 
     /// 当前的远程会话（同一时间一个，和 Android 一样）
-    var session: RemoteSession?
+    @Published var session: RemoteSession?
     /// 远程画面全屏显示着
-    var showingSession = false {
+    @Published var showingSession = false {
         didSet {
             session?.setHidden(!showingSession)
             // 在这里推出 / 收回远程画面，不能靠 SwiftUI 的 onChange：远程画面是 .fullScreen 弹出的，
@@ -42,10 +41,10 @@ final class AppModel {
         }
     }
     /// 每台电脑独立的终端连接；terminal 是当前选择的电脑。
-    private(set) var terminals: [TerminalSession] = []
-    private(set) var terminal: TerminalSession?
+    @Published private(set) var terminals: [TerminalSession] = []
+    @Published private(set) var terminal: TerminalSession?
     /// 远程终端全屏显示着（和 showingSession 一样在这里推出 / 收回）
-    var showingTerminal = false {
+    @Published var showingTerminal = false {
         didSet { DispatchQueue.main.async { [self] in TerminalPresenter.sync(self) } }
     }
     /// 只有当前服务器的连接进度才显示在输入框和设备行里。
@@ -56,13 +55,13 @@ final class AppModel {
     func terminal(onSelectedServer code: String) -> TerminalSession? {
         terminals.first { $0.server == controller.address && $0.code == code }
     }
-    var connectError: String?
+    @Published var connectError: String?
     /// 对方要求配对码：弹出对话框
-    var pairingFor: PairingRequest?
+    @Published var pairingFor: PairingRequest?
     /// 广播扩展的实时状态
-    var hostLive: HostLive?
-    var toast: Toast?
-    var tab: Tab = .connect
+    @Published var hostLive: HostLive?
+    @Published var toast: Toast?
+    @Published var tab: Tab = .connect
 
     enum Tab: Hashable { case connect, share, settings }
 
@@ -84,8 +83,19 @@ final class AppModel {
         static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
     }
 
-    @ObservationIgnored var toastAction: (() -> Void)?
-    @ObservationIgnored private var phaseWatch: Timer?
+    var toastAction: (() -> Void)?
+    private var phaseWatch: Timer?
+    /// 子对象（设备、游戏、更新、连接、会话）的变化转发给本对象的观察者（iOS 16 的 ObservableObject 只观察本对象）
+    private var forwarders: Set<AnyCancellable> = []
+    private var controllerForwarder: AnyCancellable?
+
+    private func forward<O: ObservableObject>(_ o: O) {
+        o.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &forwarders)
+    }
+
+    private func followController() {
+        controllerForwarder = controller.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
 
     private init() {
         let initial = AppSettings.load()
@@ -95,6 +105,10 @@ final class AppModel {
         controller = Self.makeController(initial.selectedRelay.server)
         controllers[controller.address] = controller
         hostLive = HostLive.load()
+        forward(devices)
+        forward(games)
+        forward(updater)
+        followController()
         IPC.observe(IPC.hostLive) { [weak self] in
             self?.hostLive = HostLive.load()
             self?.settings.readHostTrust()
@@ -137,6 +151,7 @@ final class AppModel {
         controllers[address] = next
         controller.setForeground(false)
         controller = next
+        followController()
         connectError = nil
         pairingFor = nil
         if foreground { controller.setForeground(true) }
@@ -183,6 +198,7 @@ final class AppModel {
             session = nil
         }
         let s = RemoteSession(app: self, code: code, forgetKey: forgetKey, pairing: pairing, viewOnly: only, extensionSize: extensionSize)
+        forward(s)
         session = s
         connectError = nil
         s.onPhase = { [weak self, weak s] phase in
@@ -241,6 +257,7 @@ final class AppModel {
             closeTerminal(t)
         }
         let s = TerminalSession(app: self, code: code, pairing: pairing)
+        forward(s)
         terminals.append(s)
         terminal = s
         connectError = nil

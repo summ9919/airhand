@@ -82,7 +82,7 @@ struct ExtensionPositionPicker: View {
 
 /// 首页（远程）：输入 6 位控制码，或者从“我的设备”里点一下就连
 struct ConnectView: View {
-    @Bindable var app: AppModel
+    @ObservedObject var app: AppModel
     @State private var digits = ""
     @FocusState private var focused: Bool
     @State private var renaming: SavedDevice?
@@ -125,7 +125,7 @@ struct ConnectView: View {
             .background(background)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in measuredScreen = screenResolution }
+        .onSizeChange { _ in measuredScreen = screenResolution }
         .onChange(of: app.controller.address) { digits = ""; focused = false; sizeError = false }
         .alert(L.t("rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(L.t("device_name_placeholder"), text: $newName)
@@ -418,7 +418,7 @@ struct ConnectView: View {
                             .textContentType(.oneTimeCode)
                             .focused($focused)
                             .opacity(0.01)
-                            .onChange(of: digits) { _, v in onDigits(v) }
+                            .onChange(of: digits) { v in onDigits(v) }
                     }
                     .disabled(formBusy)
                 if let e = app.connectError {
@@ -567,7 +567,7 @@ private struct Blink: ViewModifier {
 
 /// 与服务器的连接状态
 struct ServerPill: View {
-    let app: AppModel
+    @ObservedObject var app: AppModel
 
     var body: some View {
         switch app.controller.server {
@@ -595,7 +595,7 @@ private struct CancelConnection: View {
 
 /// 设备名、终端、更多是独立点击区域。长按设备名和点更多打开同一组操作。
 private struct DeviceRow: View {
-    let app: AppModel
+    @ObservedObject var app: AppModel
     let device: SavedDevice
     let connect: (ConnectMode) -> Void
     let rename: () -> Void
@@ -714,7 +714,7 @@ private struct DeviceRow: View {
 
 /// 输入配对码（对方要求配对、或者对方的身份变了）
 struct PairingSheet: View {
-    let app: AppModel
+    @ObservedObject var app: AppModel
     let request: AppModel.PairingRequest
     @State private var code = ""
     @FocusState private var focused: Bool
@@ -736,7 +736,7 @@ struct PairingSheet: View {
                 .onTapGesture { focused = true }
                 .overlay {
                     TextField("", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focused).opacity(0.01)
-                        .onChange(of: code) { _, v in
+                        .onChange(of: code) { v in
                             let c = String(v.filter { $0.isASCII && $0.isNumber }.prefix(6))
                             if c != v { code = c } else if c.count == 6 { submit() }
                         }

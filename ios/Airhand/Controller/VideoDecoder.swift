@@ -115,7 +115,11 @@ final class VideoDecoder {
             self.dropPending()
             self.releaseSession()
             self.needKey = true
-            self.layer?.sampleBufferRenderer.flush()
+            if #available(iOS 17.0, *) {
+                self.layer?.sampleBufferRenderer.flush()
+            } else {
+                self.layer?.flush()
+            }
             self.askKeyframe(force: true)
         }
     }
@@ -345,9 +349,14 @@ final class VideoDecoder {
             // 声音停了或时钟调整后，新帧可能先到显示时间，不能再倒退到旧帧。
             guard serial > self.lastDisplayed, self.layer === layer else { return }
             self.lastDisplayed = serial
-            let r = layer.sampleBufferRenderer
-            if r.status == .failed { r.flush() }
-            r.enqueue(sb)
+            if #available(iOS 17.0, *) {
+                let r = layer.sampleBufferRenderer
+                if r.status == .failed { r.flush() }
+                r.enqueue(sb)
+            } else {
+                if layer.error != nil { layer.flush() }
+                layer.enqueue(sb)
+            }
             if let notify = self.onFirstFrame {
                 self.onFirstFrame = nil
                 DispatchQueue.main.async(execute: notify)

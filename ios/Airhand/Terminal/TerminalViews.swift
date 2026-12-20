@@ -16,7 +16,7 @@ struct TerminalTopBar: View {
         var close: () -> Void
     }
 
-    let session: TerminalSession
+    @ObservedObject var session: TerminalSession
     let actions: Actions
 
     private var dot: Color {
@@ -71,7 +71,8 @@ struct TerminalTopBar: View {
                     }
                     .padding(.horizontal, 8)
                 }
-                .onChange(of: session.active.id, initial: true) { _, id in
+                .onAppear { proxy.scrollTo(session.active.id, anchor: .center) }
+                .onChange(of: session.active.id) { id in
                     proxy.scrollTo(id, anchor: .center)
                 }
             }
@@ -142,8 +143,8 @@ struct TerminalTopBar: View {
 
 /// 快捷键栏：终端里常用、软键盘上没有的键（Ctrl / Alt 点一下对下一个键有效，再点锁定）；最右边是粘贴和键盘的开关
 struct TerminalKeyBar: View {
-    let keys: TerminalKeyState
-    let ui: TerminalUIState
+    @ObservedObject var keys: TerminalKeyState
+    @ObservedObject var ui: TerminalUIState
     let paste: () -> Void
     let toggleKeyboard: () -> Void
 
@@ -225,7 +226,7 @@ struct TerminalKeyBar: View {
 
 /// 终端上面的短提示（已复制、剪贴板是空的……）：终端全屏盖着首页，首页的提示看不到
 struct TerminalToast: View {
-    let app: AppModel
+    @ObservedObject var app: AppModel
 
     var body: some View {
         VStack {
@@ -247,7 +248,7 @@ struct TerminalToast: View {
 
 /// 盖在终端上的那一层：正在打开、程序退出了 / 开不了，连接中、断线重连、对方离线、已结束（和远程画面的 SessionOverlay 一样）
 struct TerminalOverlay: View {
-    let session: TerminalSession
+    @ObservedObject var session: TerminalSession
     let close: () -> Void
 
     var body: some View {

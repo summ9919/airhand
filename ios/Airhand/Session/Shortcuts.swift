@@ -1,5 +1,5 @@
 import SwiftUI
-import Observation
+import Combine
 
 /// 快捷键（控制电脑时）：只存在控制端，按的是 W3C `KeyboardEvent.code`，用现有的按键协议发，被控端不用改。
 /// 内置的 `id` 是它的文字键（`combo_copy`），`title` 为空时显示内置的名字（跟着语言变）；自己加的 `id` 以 `custom:` 开头
@@ -82,12 +82,12 @@ enum ShortcutProfiles {
 
 /// 快捷键列表：按被控端的系统分开存（改 Mac 的不影响 Windows 的），只存改过的系统。
 /// 菜单的快捷键页和键盘的快捷键面板都看这一份，一处改了另一处跟着变
-@Observable final class ShortcutStore {
+final class ShortcutStore: ObservableObject {
     static let shared = ShortcutStore()
     private static let file = "shortcuts.json"
 
     /// 系统（`OsKind.rawValue`）→ 保存的列表
-    private(set) var profiles: [String: [SavedShortcut]]
+    @Published private(set) var profiles: [String: [SavedShortcut]]
 
     init() {
         profiles = SharedStore.read(Self.file, as: [String: [SavedShortcut]].self) ?? [:]

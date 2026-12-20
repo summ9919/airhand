@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
-import Observation
+import Combine
 
 /// 画面还没来、断线重连、对方离线、会话结束时盖在画面上的那一层
 struct SessionOverlay: View {
-    let session: RemoteSession
-    let ui: SessionUIState
+    @ObservedObject var session: RemoteSession
+    @ObservedObject var ui: SessionUIState
     let close: () -> Void
 
     var body: some View {
@@ -68,8 +68,8 @@ struct SessionOverlay: View {
 
 /// 画面顶上的提示：被控端的问题（缺权限、采集失败）、只能看、剪贴板来了这类短提示
 struct SessionBanner: View {
-    let session: RemoteSession
-    let app: AppModel
+    @ObservedObject var session: RemoteSession
+    @ObservedObject var app: AppModel
     @State private var hidden: Set<String> = []
 
     private var lines: [(String, String, Color)] {
@@ -158,14 +158,14 @@ struct NavKeysBar: View {
 }
 
 /// 键盘那里现在是系统键盘（0）还是快捷键面板（1）
-@Observable final class InputPageState { var selected = 0 }
+final class InputPageState: ObservableObject { @Published var selected = 0 }
 
 /// 软键盘上面的一排特殊键：Esc、Tab、Ctrl、Alt、Shift、Win（Mac 上是 ⌘）、方向键、Home / End、PgUp / PgDn、Del、F1–F12。
 /// 控制电脑时右边多一个“快捷键”：点了把系统键盘换成快捷键面板（`ShortcutInputPanel`），这时它变成“键盘”，再点换回来
 struct KeyBar: View {
-    let state: KeyboardState
+    @ObservedObject var state: KeyboardState
     let os: OsKind
-    let page: InputPageState
+    @ObservedObject var page: InputPageState
     let switchPage: (Int) -> Void
     let hide: () -> Void
 
@@ -241,18 +241,18 @@ struct KeyBar: View {
 /// 上面还是那排特殊键，下面一格格的快捷键，点了就发；“编辑”时可以改、上下移、删自己加的。
 /// 和菜单的快捷键页看同一份列表（`ShortcutStore`）
 struct ShortcutInputPanel: View {
-    let state: KeyboardState
+    @ObservedObject var state: KeyboardState
     let os: OsKind
-    let page: InputPageState
+    @ObservedObject var page: InputPageState
     let switchPage: (Int) -> Void
     let hide: () -> Void
     let edit: (SavedShortcut) -> Void
+    @ObservedObject private var store = ShortcutStore.shared
     @State private var editing = false
     @State private var flashedShortcut: String?
     @State private var flashGeneration = 0
 
     var body: some View {
-        let store = ShortcutStore.shared
         let items = store.list(for: os)
         VStack(spacing: 0) {
             KeyBar(state: state, os: os, page: page, switchPage: switchPage, hide: hide)

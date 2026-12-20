@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 import UIKit
 
 // 检查更新（iOS）：从 GitHub Releases 查新版本，规则和桌面版（client/src-tauri/src/update/）、Android（core/Update.kt）一样：
@@ -119,8 +119,7 @@ enum UpdateCheck {
 }
 
 /// 检查更新的状态（设置页显示），见文件开头
-@Observable
-final class Updater {
+final class Updater: ObservableObject {
     enum State: Equatable {
         case idle, checking, upToDate
         case available(UpdateRelease)
@@ -130,11 +129,11 @@ final class Updater {
         var release: UpdateRelease? { if case .available(let r) = self { return r } else { return nil } }
     }
 
-    private(set) var state: State = .idle
+    @Published private(set) var state: State = .idle
 
     /// 上次自动检查的时间；已经提示过的新版本
-    @ObservationIgnored private var lastAuto: Date?
-    @ObservationIgnored private var announced: String?
+    private var lastAuto: Date?
+    private var announced: String?
 
     /// 更新源：构建时的 AIRHAND_UPDATE_REPO，没有设置（或者格式不对）时为 nil：不检查更新
     static let repo: String? = {

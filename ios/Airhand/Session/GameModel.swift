@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 
 /// 游戏按键：叠在画面上的按钮和摇杆（控制电脑时用），和 Android 版的功能一样。
 /// 按钮发的是协议里已有的按键、鼠标键、滚轮和相对移动，被控端不用做什么。
@@ -128,11 +128,10 @@ struct GamePref: Codable, Equatable {
     var layout: UUID?
 }
 
-@Observable
-final class GameStore {
-    private(set) var layouts: [GameLayout] = []
-    private(set) var prefs: [String: GamePref] = [:]
-    var tipsShown = false
+final class GameStore: ObservableObject {
+    @Published private(set) var layouts: [GameLayout] = []
+    @Published private(set) var prefs: [String: GamePref] = [:]
+    @Published var tipsShown = false
 
     private struct File: Codable {
         var layouts: [GameLayout]

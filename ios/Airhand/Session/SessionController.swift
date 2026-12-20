@@ -1,6 +1,6 @@
 import AVFoundation
 import GameController
-import Observation
+import Combine
 import SwiftUI
 import UIKit
 
@@ -99,13 +99,12 @@ final class KeyField: UITextField, UITextFieldDelegate {
 }
 
 /// 软键盘上面那一排特殊键的状态：修饰键是“粘滞”的——点一下只对下一个键有效，再点一下锁定，再点取消
-@Observable
-final class KeyboardState {
+final class KeyboardState: ObservableObject {
     enum Sticky { case off, once, locked }
     static let mods = ["ControlLeft", "AltLeft", "ShiftLeft", "MetaLeft"]
-    var mods: [String: Sticky] = [:]
-    var composing = ""
-    @ObservationIgnored var send: ([JSON]) -> Void = { _ in }
+    @Published var mods: [String: Sticky] = [:]
+    @Published var composing = ""
+    var send: ([JSON]) -> Void = { _ in }
 
     func state(_ m: String) -> Sticky { mods[m] ?? .off }
 
@@ -350,9 +349,16 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         gamepads.onRefused = { [weak self] in self?.gamepadRefused() }
         gamepads.onScreenIdle = { [weak self] in self?.screenPadIdle() }
 
-        observe { [weak self] in self?.sessionChanged() }
-        observe { [weak self] in self?.gameChanged() }
-        observe { [weak self] in self?.gamepadsChanged() }
+        session.objectWillChange
+            .merge(with: app.objectWillChange, gamepads.objectWillChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.sessionChanged()
+                self.gameChanged()
+                self.gamepadsChanged()
+            }
+            .store(in: &changeObservers)
         cursorChanged(session.cursor)
     }
 
@@ -471,12 +477,8 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
         session.decoder.setLayer(nil)
     }
 
-    /// 观察 RemoteSession / AppModel 的变化（UIKit 里用 Observation）
-    private func observe(_ apply: @escaping () -> Void) {
-        withObservationTracking(apply) { [weak self] in
-            DispatchQueue.main.async { if self != nil { self?.observe(apply) } }
-        }
-    }
+    /// RemoteSession / AppModel / Gamepads 的变化（iOS 16 用 Combine 的 objectWillChange）
+    private var changeObservers: Set<AnyCancellable> = []
 
     private var wasViewOnly = false
 
@@ -1283,12 +1285,11 @@ final class SessionController: UIViewController, Gestures.Out, UIPointerInteract
 }
 
 /// 远程画面上界面层的状态（SwiftUI 部分观察）
-@Observable
-final class SessionUIState {
-    var hasVideo = false
+final class SessionUIState: ObservableObject {
+    @Published var hasVideo = false
     /// 菜单里选的操作方式：trackpad / touch；nil = 按设置
-    var mode: String?
-    var effectiveMode = Gestures.Mode.trackpad
+    @Published var mode: String?
+    @Published var effectiveMode = Gestures.Mode.trackpad
 }
 
 final class FilePickerDelegate: NSObject, UIDocumentPickerDelegate {

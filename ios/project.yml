@@ -3,7 +3,7 @@ name: Airhand
 options:
   bundleIdPrefix: app.airhand
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "16.1"
   createIntermediateGroups: true
   developmentLanguage: zh-Hans
 

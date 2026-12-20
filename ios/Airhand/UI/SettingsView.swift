@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 设置：服务器、本机、远程控制的默认值、数据、关于
 struct SettingsView: View {
-    @Bindable var app: AppModel
+    @ObservedObject var app: AppModel
     private struct ServerTarget: Identifiable {
         let original: String?
         var id: String { original ?? "new" }
@@ -145,8 +145,8 @@ struct SettingsView: View {
         .onAppear(perform: load)
         .onChange(of: app.settings.server) { hostCode = SavedHostCode.load() }
         .sheet(item: $editingServer) { target in ServerEditor(app: app, original: target.original) }
-        .onChange(of: app.settings.updateChannel) { _, _ in app.updater.channelChanged() }
-        .onChange(of: app.settings.checkUpdates) { _, on in if on { app.updater.autoCheck() } }
+        .onChange(of: app.settings.updateChannel) { _ in app.updater.channelChanged() }
+        .onChange(of: app.settings.checkUpdates) { on in if on { app.updater.autoCheck() } }
         .confirmationDialog(L.t("share_new_code_title"), isPresented: $confirmNewCode, titleVisibility: .visible) {
             Button(L.t("share_new_code"), role: .destructive) {
                 app.newHostCode()
@@ -244,7 +244,7 @@ struct SettingsView: View {
 }
 
 private struct ServerEditor: View {
-    let app: AppModel
+    @ObservedObject var app: AppModel
     let original: String?
     @Environment(\.dismiss) private var dismiss
     @State private var address: String

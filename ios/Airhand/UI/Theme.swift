@@ -140,7 +140,7 @@ struct ToastView: View {
 
 /// 在任意视图上叠一个提示条（AppModel.toast），几秒后自动消失
 struct ToastHost: ViewModifier {
-    @Bindable var app: AppModel
+    @ObservedObject var app: AppModel
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {

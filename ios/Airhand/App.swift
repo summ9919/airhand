@@ -6,7 +6,7 @@ import UserNotifications
 struct AirhandApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @Environment(\.scenePhase) private var phase
-    @State private var app = AppModel.shared
+    @StateObject private var app = AppModel.shared
 
     var body: some Scene {
         WindowGroup {
@@ -14,7 +14,7 @@ struct AirhandApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
         }
-        .onChange(of: phase) { _, p in
+        .onChange(of: phase) { p in
             app.setForeground(p == .active)
             app.session?.setBackground(p == .background)
             if p == .active {
@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 struct RootView: View {
-    @Bindable var app: AppModel
+    @ObservedObject var app: AppModel
 
     var body: some View {
         TabView(selection: $app.tab) {
