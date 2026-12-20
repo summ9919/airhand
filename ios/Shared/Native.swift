@@ -10,15 +10,25 @@ enum Log {
     // 同时写一份到 Documents/airhand-debug.log（文件 app 里能直接看到，方便真机排查）
     private static let fileURL: URL? = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
         .appendingPathComponent("airhand-debug.log")
+    /// 上一次运行的日志（每次启动把上一次的留在这里，闪退后重新打开 App 还能看到上次的卡死现场）
+    private static let prevURL: URL? = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("airhand-debug.prev.log")
     private static let fileQueue = DispatchQueue(label: "airhand.logfile", qos: .utility)
 
-    /// 每次启动清空日志文件，写一行环境信息
+    /// 每次启动：把上次日志挪到 prev，再写一行新的环境信息
     static func beginFileLog() {
         guard let url = fileURL else { return }
         let d = UIDevice.current
         let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let header = "Airhand \(ver) · \(d.model) · \(d.systemName) \(d.systemVersion) · \(Date())\n"
-        fileQueue.sync { try? header.write(to: url, atomically: true, encoding: .utf8) }
+        fileQueue.sync {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: url.path) {
+                try? fm.removeItem(at: prevURL!)
+                try? fm.moveItem(at: url, to: prevURL!)
+            }
+            try? header.write(to: url, atomically: true, encoding: .utf8)
+        }
     }
 
     private static func append(_ level: String, _ s: String) {
@@ -38,11 +48,16 @@ enum Log {
         }
     }
 
-    /// 读最新的诊断日志（先把排队的写入刷完）
+    /// 读诊断日志：上次运行（若在）+ 本次运行（先把排队的写入刷完）
     static func readDebugFile() -> String? {
         guard let url = fileURL else { return nil }
         fileQueue.sync {}
-        return try? String(contentsOf: url, encoding: .utf8)
+        var out = ""
+        if let prevURL, let prev = try? String(contentsOf: prevURL, encoding: .utf8), !prev.isEmpty {
+            out += "===== 上一次运行（闪退前）=====\n" + prev + "\n"
+        }
+        if let cur = try? String(contentsOf: url, encoding: .utf8) { out += cur }
+        return out.isEmpty ? nil : out
     }
 
     static func info(_ s: String) { logger.info("\(s, privacy: .public)"); append("I", s) }
