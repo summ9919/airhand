@@ -29,7 +29,6 @@ final class TerminalSession: ObservableObject {
     @Published private(set) var rttMs: Double?
     /// 安全码（连上之后才有）：对方屏幕上显示的是同一个
     @Published private(set) var safety: String?
-    @Observable
     final class Tab: ObservableObject, Identifiable {
         let id: Int
         @Published var label: String

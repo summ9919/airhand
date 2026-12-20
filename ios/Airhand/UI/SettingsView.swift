@@ -143,7 +143,7 @@ struct SettingsView: View {
             .navigationTitle(L.t("tab_settings"))
         }
         .onAppear(perform: load)
-        .onChange(of: app.settings.server) { hostCode = SavedHostCode.load() }
+        .onChange(of: app.settings.server) { _ in hostCode = SavedHostCode.load() }
         .sheet(item: $editingServer) { target in ServerEditor(app: app, original: target.original) }
         .onChange(of: app.settings.updateChannel) { _ in app.updater.channelChanged() }
         .onChange(of: app.settings.checkUpdates) { on in if on { app.updater.autoCheck() } }
@@ -284,7 +284,7 @@ private struct ServerEditor: View {
                 if inUse { Text(L.t("server_in_use")).font(.callout) }
                 if !primary {
                     TextField(L.t("server_name"), text: $name)
-                        .onChange(of: name) { name = String(name.prefix(Relay.maxName)) }
+                        .onChange(of: name) { _ in name = String(name.prefix(Relay.maxName)) }
                 }
                 Section(L.t("server_address")) {
                     TextField(L.t("server_address"), text: $address, prompt: Text("relay.example.com:4433"))

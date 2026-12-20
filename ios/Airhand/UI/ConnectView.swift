@@ -126,7 +126,7 @@ struct ConnectView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .onSizeChange { _ in measuredScreen = screenResolution }
-        .onChange(of: app.controller.address) { digits = ""; focused = false; sizeError = false }
+        .onChange(of: app.controller.address) { _ in digits = ""; focused = false; sizeError = false }
         .alert(L.t("rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(L.t("device_name_placeholder"), text: $newName)
             Button(L.t("save")) {
@@ -285,7 +285,7 @@ struct ConnectView: View {
                 Text(L.t("extension_custom")).tag(false)
             }
             .pickerStyle(.segmented)
-            .onChange(of: matchScreen) {
+            .onChange(of: matchScreen) { _ in
                 if !matchScreen && width.isEmpty && height.isEmpty {
                     let local = screen.selecting(localOrientation, screen: screen)
                     setCustom(local.valid ? ExtensionResolution(width: local.width, height: local.height) : screen.presets.first ?? screen)
