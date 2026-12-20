@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Log.beginFileLog()
         Log.info("app launched")
+        MainWatchdog.shared.start()
         Native.initialize()
         return true
     }
@@ -62,6 +63,43 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             return session.supportedInterfaceOrientations
         }
         return UIDevice.current.userInterfaceIdiom == .phone ? .allButUpsideDown : .all
+    }
+}
+
+/// 主线程心跳：主线程每 2 秒写一条 `main alive`；后台每秒检查，主线程卡住时写 `main thread stalled`
+final class MainWatchdog {
+    static let shared = MainWatchdog()
+    private var last = Date().timeIntervalSince1970
+    private var lastWarn = 0.0
+    private var started = false
+    private var mainTimer: DispatchSourceTimer?
+    private var monitor: DispatchSourceTimer?
+
+    func start() {
+        guard !started else { return }
+        started = true
+        last = Date().timeIntervalSince1970
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + 2, repeating: 2)
+        t.setEventHandler { [weak self] in
+            self?.last = Date().timeIntervalSince1970
+            Log.info("main alive")
+        }
+        t.resume()
+        mainTimer = t
+        let m = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "airhand.watchdog"))
+        m.schedule(deadline: .now() + 1, repeating: 1)
+        m.setEventHandler { [weak self] in
+            guard let self else { return }
+            let now = Date().timeIntervalSince1970
+            let gap = now - self.last
+            if gap >= 4, now - self.lastWarn >= 5 {
+                self.lastWarn = now
+                Log.warn("main thread stalled for \(String(format: "%.1f", gap))s")
+            }
+        }
+        m.resume()
+        monitor = m
     }
 }
 

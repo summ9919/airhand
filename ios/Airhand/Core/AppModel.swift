@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     /// 远程画面全屏显示着
     @Published var showingSession = false {
         didSet {
+            Log.info("showingSession -> \(showingSession)")
             session?.setHidden(!showingSession)
             // 在这里推出 / 收回远程画面，不能靠 SwiftUI 的 onChange：远程画面是 .fullScreen 弹出的，
             // 下面的 SwiftUI 视图被移出窗口、不再更新，回到首页和断开时 onChange 不会触发。
@@ -197,6 +198,7 @@ final class AppModel: ObservableObject {
             s.close()
             session = nil
         }
+        Log.info("app.connect code=\(code) viewOnly=\(only)")
         let s = RemoteSession(app: self, code: code, forgetKey: forgetKey, pairing: pairing, viewOnly: only, extensionSize: extensionSize)
         forward(s)
         session = s
@@ -206,9 +208,11 @@ final class AppModel: ObservableObject {
             self.onPhase(s, phase)
         }
         s.start()
+        Log.info("app.connect: session started")
     }
 
     private func onPhase(_ s: RemoteSession, _ phase: RemoteSession.Phase) {
+        Log.info("onPhase: \(phase) serverMatch=\(s.server == controller.address)")
         switch phase {
         case .live:
             if s.server == controller.address { showingSession = true }

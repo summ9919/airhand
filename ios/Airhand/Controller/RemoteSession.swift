@@ -236,6 +236,7 @@ final class RemoteSession: ObservableObject {
     }
 
     private func run() {
+        Log.info("session thread: start, waiting for controller")
         client.acquire()
         defer {
             stopAudio()
@@ -244,23 +245,29 @@ final class RemoteSession: ObservableObject {
         }
         var attempts = 0
         while !closed {
+            Log.info("session thread: waitServer…")
             if let p = waitServer(connectedOnce ? .infinity : 12) {
+                Log.warn("session thread: waitServer failed: \(p.kind)")
                 setPhase(.failed(p))
                 break
             }
             if closed { break }
             let h = client.handle
+            Log.info("session thread: server ready h=\(h), getting settings on main")
             // 画质、显示器、防窥这些状态都在主线程上改：在主线程上读
             let (settings, privacy, size, route, only) = DispatchQueue.main.sync {
                 (currentSettings(), privacyWanted, extensionSize, app?.settings.route ?? .auto, requestedViewOnly)
             }
+            Log.info("session thread: settings ok, sending connect code=\(code)")
             sentSettings = settings
             let withAudio = audioOn && !background
             sentAudio = withAudio
             // 防窥模式也在握手里就说：断线重连时对方一直保持着，它的屏幕不会在重连的间隙露出来
             let cmd = Commands.connect(code: code, resume: resume, settings: settings, hostKey: hostKey, pairing: pairing, audio: withAudio,
                                        privacy: privacy, viewOnly: only, extensionSize: size, route: route)
-            let r = Json.parse(Native.ctlCall(h, Json.string(cmd))) ?? ["err": ["kind": "failed", "detail": "bad reply"]]
+            let raw = Native.ctlCall(h, Json.string(cmd))
+            let r = Json.parse(raw) ?? ["err": ["kind": "failed", "detail": "bad reply"]]
+            Log.info("session thread: connect reply \(raw.prefix(160))")
             if closed {
                 if let ok = r.obj("ok"), let s = ok.int("sid") { _ = Native.ctlCall(h, Json.string(Commands.disconnect(UInt32(s)))) }
                 break
@@ -340,6 +347,7 @@ final class RemoteSession: ObservableObject {
     }
 
     private func onConnected(_ h: Int64, _ ok: JSON, _ s: UInt32) {
+        Log.info("onConnected: enter h=\(h) sid=\(s)")
         handle = h
         sid = Int64(s)
         cursorSlots.removeAll()
@@ -367,13 +375,21 @@ final class RemoteSession: ObservableObject {
             self.gamepadState = nil
             self.gamepadDetail = nil
         }
+        Log.info("onConnected: state set, audioOn=\(audioOn) background=\(background)")
         if audioOn && !background { startAudio(tell: !sentAudio) } else if sentAudio { command { Commands.audio($0, false) } }
+        Log.info("onConnected: startAudio returned, audio=\(audio != nil)")
         if background { applyBackground() }
         Log.info("connected to \(code) (\(grantName), \(grantOs))")
     }
 
     private func onHello() {
-        app?.devices.connected(server: server, code: code, name: grantName, os: grantOs, resume: resume ?? "", hostKey: hostKey)
+        Log.info("hello received: host=\(grantName) os=\(grantOs)")
+        // iOS 16: ObservableObject 的 @Published 由 SwiftUI 订阅，必须在主线程改（onHello 在会话线程）
+        let server = server, code = code, name = grantName, os = grantOs
+        let resume = resume ?? "", hostKey = hostKey
+        main { [weak self] in
+            self?.app?.devices.connected(server: server, code: code, name: name, os: os, resume: resume, hostKey: hostKey)
+        }
         connectedOnce = true
         setPhase(.live)
     }
@@ -795,9 +811,11 @@ final class RemoteSession: ObservableObject {
     }
 
     private func startAudio(tell: Bool = true) {
+        Log.info("startAudio: locking")
         audioLock.lock()
-        guard !closed, !background, audioOn else { audioLock.unlock(); return }
+        guard !closed, !background, audioOn else { audioLock.unlock(); Log.info("startAudio: skipped"); return }
         if audio == nil {
+            Log.info("startAudio: creating player")
             let token = sync.reset()
             do {
                 let player = try AudioPlayer(sync: sync, token: token) { [weak self] player, error in
@@ -810,6 +828,7 @@ final class RemoteSession: ObservableObject {
                 AudioIO.shared.start(player)
             } catch {
                 // 初始化失败不能同步回调再取 audioLock，否则连收画面的线程也会卡住。
+                Log.warn("startAudio: AudioPlayer init failed: \(error)")
                 sync.setEnabled(false)
                 audioLock.unlock()
                 decoder.refreshTiming()
@@ -819,7 +838,11 @@ final class RemoteSession: ObservableObject {
             }
         }
         audioLock.unlock()
-        if tell { command { Commands.audio($0, true) } }
+        if tell {
+            Log.info("startAudio: sending audio on")
+            command { Commands.audio($0, true) }
+            Log.info("startAudio: audio command sent")
+        }
     }
 
     private func stopAudio() {
