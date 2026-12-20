@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var showTips = false
     @State private var hostCode = SavedHostCode.load()
     @State private var paired = PairingFile.pairedCount
+    @State private var showLog = false
 
     var body: some View {
         NavigationStack {
@@ -106,6 +107,7 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent(L.t("version"), value: L.t("version_value", AppModel.version, Native.protocolVersion))
+                    Button("诊断日志") { showLog = true }
                     if let project = URL(string: "https://github.com/sqlpxc/airhand") {
                         Link(destination: project) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -168,6 +170,7 @@ struct SettingsView: View {
             }
         } message: { Text(L.t("clear_devices_confirm")) }
         .sheet(isPresented: $showTips) { GestureTips(mode: .trackpad).presentationDetents([.large]) }
+        .sheet(isPresented: $showLog) { DiagnosticLogView() }
     }
 
     private var servers: some View {

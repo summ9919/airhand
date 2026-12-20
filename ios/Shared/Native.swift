@@ -38,6 +38,13 @@ enum Log {
         }
     }
 
+    /// 读最新的诊断日志（先把排队的写入刷完）
+    static func readDebugFile() -> String? {
+        guard let url = fileURL else { return nil }
+        fileQueue.sync {}
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
     static func info(_ s: String) { logger.info("\(s, privacy: .public)"); append("I", s) }
     static func warn(_ s: String) { logger.warning("\(s, privacy: .public)"); append("W", s) }
     static func error(_ s: String) { logger.error("\(s, privacy: .public)"); append("E", s) }
