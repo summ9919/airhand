@@ -110,6 +110,10 @@ final class AppModel: ObservableObject {
         forward(games)
         forward(updater)
         followController()
+        devices.onChange = { [weak self] list in
+            guard let self, self.foreground else { return }
+            self.controller.watchDevices(list)
+        }
         IPC.observe(IPC.hostLive) { [weak self] in
             self?.hostLive = HostLive.load()
             self?.settings.readHostTrust()
@@ -132,6 +136,7 @@ final class AppModel: ObservableObject {
         foreground = active
         if active { settings.readHostTrust() }
         controller.setForeground(active)
+        controller.watchDevices(active ? devices.list : [])
     }
 
     func serverInUse(_ address: String) -> Bool {
@@ -150,12 +155,16 @@ final class AppModel: ObservableObject {
         let next = controllers[address] ?? Self.makeController(address)
         guard controller !== next else { return }
         controllers[address] = next
+        controller.watchDevices([])
         controller.setForeground(false)
         controller = next
         followController()
         connectError = nil
         pairingFor = nil
-        if foreground { controller.setForeground(true) }
+        if foreground {
+            controller.setForeground(true)
+            controller.watchDevices(devices.list)
+        }
     }
 
     static func deviceName(_ s: AppSettings) -> String {

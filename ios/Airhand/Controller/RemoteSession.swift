@@ -384,11 +384,11 @@ final class RemoteSession: ObservableObject {
 
     private func onHello() {
         Log.info("hello received: host=\(grantName) os=\(grantOs)")
-        // iOS 16: ObservableObject 的 @Published 由 SwiftUI 订阅，必须在主线程改（onHello 在会话线程）
-        let server = server, code = code, name = grantName, os = grantOs
-        let resume = resume ?? "", hostKey = hostKey
-        main { [weak self] in
-            self?.app?.devices.connected(server: server, code: code, name: name, os: os, resume: resume, hostKey: hostKey)
+        // 上游已把 devices.connected 放进 main：iOS 16 的 @Published 只能主线程改
+        main { [grantName, grantOs, resume, hostKey] in
+            guard let app = self.app, app.session === self else { return }
+            app.devices.connected(server: self.server, code: self.code, name: grantName,
+                                  os: grantOs, resume: resume ?? "", hostKey: hostKey)
         }
         connectedOnce = true
         setPhase(.live)

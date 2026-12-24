@@ -7,6 +7,7 @@ import UIKit
 final class ControllerClient: ObservableObject {
     let address: String
     @Published private(set) var server: ServerState = .connecting
+    @Published private(set) var deviceWatch: DeviceWatch
     /// 设置不完整（没有服务器地址）等启动失败的原因
     @Published private(set) var startError: String?
 
@@ -23,6 +24,7 @@ final class ControllerClient: ObservableObject {
 
     init(address: String, settings: @escaping () -> AppSettings, learnTrust: @escaping (String, String) -> Void) {
         self.address = address
+        deviceWatch = DeviceWatch(server: address)
         self.settings = settings
         self.learnTrust = learnTrust
     }
@@ -33,6 +35,17 @@ final class ControllerClient: ObservableObject {
     /// 当前的服务器状态（任意线程）
     private var _state: ServerState = .connecting
     var state: ServerState { lock.lock(); defer { lock.unlock() }; return _state }
+
+    /// 在主队列按顺序更新 Rust 本地订阅；不等网络，快照从事件队列返回。
+    func watchDevices(_ devices: [SavedDevice]) {
+        sendWatch(deviceWatch.replace(devices))
+    }
+
+    private func sendWatch(_ command: JSON?) {
+        guard let command else { return }
+        let h = handle
+        if h != 0 { _ = Native.ctlCall(h, Json.string(command)) }
+    }
 
     func onHostOnline(_ f: @escaping (String) -> Void) -> UUID {
         let id = UUID()
@@ -112,7 +125,7 @@ final class ControllerClient: ObservableObject {
             _handle = h
             _state = .connecting
             lock.unlock()
-            setState(.connecting, error: nil)
+            setState(.connecting, error: nil, handle: h)
             let t = Thread { [weak self] in self?.pump(h) }
             t.name = "airhand-ctl-events"
             t.start()
@@ -132,18 +145,25 @@ final class ControllerClient: ObservableObject {
         if h != 0 {
             DispatchQueue.global().async { Native.ctlStop(h) }
         }
-        DispatchQueue.main.async { self.server = .connecting }
+        DispatchQueue.main.async {
+            guard self.handle == 0 else { return }
+            self.server = .connecting
+            _ = self.deviceWatch.setConnected(false)
+        }
     }
 
-    private func setState(_ s: ServerState, error: String?) {
+    private func setState(_ s: ServerState, error: String?, handle h: Int64 = 0) {
         lock.lock()
+        guard _handle == h else { lock.unlock(); return }
         _state = s
         let handlers = Array(serverHandlers.values)
         lock.unlock()
         handlers.forEach { $0(s) }
         DispatchQueue.main.async {
+            guard self.handle == h else { return }
             self.server = s
             self.startError = error
+            self.sendWatch(self.deviceWatch.setConnected(s.isConnected))
         }
     }
 
@@ -152,7 +172,12 @@ final class ControllerClient: ObservableObject {
             guard let text = Native.ctlPollEvent(h, 500), let e = Json.parse(text) else { continue }
             switch e.str("type") {
             case "server":
-                if handle == h { setState(ServerState.parse(e.obj("state")), error: nil) }
+                setState(ServerState.parse(e.obj("state")), error: nil, handle: h)
+            case "devicePresence":
+                DispatchQueue.main.async {
+                    guard self.handle == h else { return }
+                    self.deviceWatch.apply(e)
+                }
             case "hostOnline":
                 let code = String(e.int("code") ?? 0)
                 lock.lock(); let handlers = Array(hostOnlineHandlers.values); lock.unlock()
